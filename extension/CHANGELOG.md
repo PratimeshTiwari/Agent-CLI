@@ -18,7 +18,7 @@ per-change history below.
 > The corrections are marked in place. 1.28.1's account of its own fix is
 > disproved by a measurement recorded in 1.28.2.
 
-### 1.73.0 — 2026-11-25
+### 1.73.0 — 2026-11-29
 
 **A prompt is checked before and after send.** Reported from the work laptop: prompts sometimes not
 sent, and something else triggered.

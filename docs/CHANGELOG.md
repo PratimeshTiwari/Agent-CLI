@@ -83,7 +83,7 @@ change.
 
 | Release | Date | PR | Summary |
 | --- | --- | --- | --- |
-| v9.9.9.7 | 11-25 | PR pending | An unsent prompt in a `<textarea>` composer is noticed and retried; only the composer's own send button is clicked; a leftover draft or a partial prompt is never sent |
+| v9.9.9.7 | 11-29 | [#187](https://github.com/PratimeshTiwari/Agent-CLI/pull/187) | An unsent prompt in a `<textarea>` composer is noticed and retried; only the composer's own send button is clicked; a leftover draft or a partial prompt is never sent |
 | v9.9.9.6 | 11-23 | [#186](https://github.com/PratimeshTiwari/Agent-CLI/pull/186) | VS Code: **Start agent** in the sidebar runs the agent in a hidden terminal; the tab the agent opens (first start, `/chrome`) is the agent's, so efforts load and `/effort` opens no second tab; a profile switch closes the old profile's tab; the pairing mark is `#g7k=` and leaves the address once read; a prompt is never typed twice by a stopped copy of the content script |
 | v9.9.9.5 | 11-23 | [#185](https://github.com/PratimeshTiwari/Agent-CLI/pull/185) | `/workspace` switches without restarting: the project's world is rebuilt in place, the same Gemini tab is kept; a relaunch (`/update`, `/restart`) no longer opens a stray Gemini tab |
 | v9.9.9.4 | 11-23 | [#184](https://github.com/PratimeshTiwari/Agent-CLI/pull/184) | `/effort` names your models from the first frame: the last list the browser reported is kept per Chrome profile (`~/.agent/models.json`), for display only |
