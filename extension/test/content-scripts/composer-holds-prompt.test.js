@@ -47,6 +47,7 @@ function probe({ composerText, prefix = prefixOf(PROMPT), hasInput = true }) {
   }
   return loadFunction(SCRIPT, 'composerStillHoldsPrompt', {
     lastTypedPrefix: prefix,
+    composerValue: loadFunction(SCRIPT, 'composerValue'),
     findInputResilient: () => input,
   })();
 }

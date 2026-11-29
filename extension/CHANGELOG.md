@@ -18,6 +18,26 @@ per-change history below.
 > The corrections are marked in place. 1.28.1's account of its own fix is
 > disproved by a measurement recorded in 1.28.2.
 
+### 1.73.0 — 2026-11-25
+
+**A prompt is checked before and after send.** Reported from the work laptop: prompts sometimes not
+sent, and something else triggered.
+- A `<textarea>` composer is read by its `.value` everywhere (`composerValue`). Its innerText is
+  empty, so an unsent prompt read as accepted: no second click, no resend.
+- The send button is looked for outwards from the composer (`findSendButton`), so "Send feedback"
+  elsewhere in the page is never clicked.
+- The composer is emptied by selecting its own contents (`clearComposer`); a draft that will not go
+  stops the send (`[clear_composer]`).
+- A composer holding part of the prompt is typed again once (`prompt_retyped`), then fails
+  (`[prompt_partial]`) instead of being sent.
+- The opening kept to recognise the prompt no longer includes image data.
+- Send is also found by its icon (`arrow_upward`) inside the composer, and the shape fallback never
+  takes a button whose icon is Upload (`plus`), Dictate (`mic`) or the mode picker's arrow. Reported
+  with Chrome's vertical tabs on: Upload clicked instead of Send.
+- Measured in headless Chrome against a `<textarea>` page with a "Send feedback" button outside the
+  composer and a first click that is swallowed: 1.72.0 clicked Send feedback and waited; 1.73.0
+  retried and sent both prompts.
+
 ### 1.72.0 — 2026-11-23
 
 **The tab the agent opens is the agent's.** Reported: "efforts are not loaded on first start,

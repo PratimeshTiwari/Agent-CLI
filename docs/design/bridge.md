@@ -236,3 +236,12 @@ wait: **never a fallback.** Unbound, the first install connected wins. Harness: 
 - Content-script DOM selectors break when the chat sites change; `extractLatestResponse` must
   wait for a *new* block before scraping. Gemini's editor only ingests text via a synthetic
   `ClipboardEvent('paste')` — setting `innerHTML` breaks it.
+
+- **The composer is read by one function, and checked before send (extension 1.73.0).** Reported
+  from a work laptop: prompts not sent, "triggering something else". Its composer is a `<textarea>`,
+  whose innerText is empty, so `composerStillHoldsPrompt` called every unsent prompt accepted.
+  Live on 2026-11-25 (`/u/3`): Gemini restores an unsent draft on load; `insertText` right after
+  loading kept only the first line, and the selection left the box, so `selectAll` took the page and
+  the clear did nothing. It is intermittent, and the laptop's own failure is not confirmed. The send
+  button was the document's first "send" label; it is now the nearest to the composer. It is judged
+  by `display` only: opacity and size are animated, and a hidden tab does not animate.
