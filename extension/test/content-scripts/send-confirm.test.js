@@ -95,6 +95,9 @@ function lift(p, timers, extra = {}) {
   };
   env.findElement = loadFunction(SCRIPT, 'findElement', env);
   env.waitForDom = loadFunction(SCRIPT, 'waitForDom', env);
+  env.composerValue = loadFunction(SCRIPT, 'composerValue', env);
+  env.findInputResilient ||= () => p.composer;
+  env.findSendButton = loadFunction(SCRIPT, 'findSendButton', env);
   return env;
 }
 

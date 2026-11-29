@@ -111,6 +111,26 @@ the model each level uses on your account.
 Subagents get tabs of their own. The rules are in [`CLAUDE.md`](CLAUDE.md), under
 **Architecture**, and the full design and the reasons behind it in [`docs/design/`](docs/design/README.md).
 
+### Engineering notes
+
+A few problems that were measured before they were fixed. The full accounts are in
+[`docs/history.md`](docs/history.md).
+
+- **A hidden tab only throttles the page's own timers.** Measured over 334 s in Chrome 152: a page
+  `setInterval` delivered 1.9% of its ticks; `MutationObserver` and layout ran at full rate. So the
+  clock moved to the service worker, and a turn no longer waits for you to look at Chrome.
+  [More](docs/history.md#why-a-prompt-used-to-wait-for-you-to-open-chrome)
+- **`spawn EBADF` on a large repo**, traced to macOS refusing `posix_spawn` once a descriptor
+  reaches `OPEN_MAX` (10,240). The file watcher held one per file; native recursive `fs.watch`
+  holds none. [More](docs/history.md#the-watcher-and-ebadf-v56)
+- **Commands are split by a shell lexer**, so `grep x . || npm publish` or `echo "$(rm -rf /)"`
+  is judged by its worst part rather than passing auto mode as a read.
+  [More](docs/history.md#p0--done-2026-09-11)
+- **Ruby references, checked against Ripper** over macOS's stdlib (883 files, 8,570 names):
+  precision 91.8% → 99.5%. [More](docs/history.md#ruby-references-v619)
+- **The banner font replaced `figlet`** (21% of `node_modules`) with a 30 KB renderer, matched
+  byte for byte against `figlet` on 25,110 strings. [More](docs/history.md#removed-as-dead-2026-09-16)
+
 ## Install
 
 You need **Node.js 22.12+**, **Google Chrome**, and a **signed-in tab on [gemini.google.com](https://gemini.google.com)**.
@@ -284,7 +304,7 @@ details folded, and which extension and companion each release needs.
 
 | Series | Dates | PRs | Highlights |
 | --- | --- | --- | --- |
-| **v9** | 2026-11-05 … 2026-11-23 | [#158](https://github.com/PratimeshTiwari/Agent-CLI/pull/158)–[#186](https://github.com/PratimeshTiwari/Agent-CLI/pull/186) | One prompt, with every feature on it; your MCP servers, local or HTTP; Jira and Confluence by browser sign-in; one Chrome profile; memory as a folder; thinking level follows effort; conversations one folder each; `/files` and `/theme amoled` |
+| **v9** | 2026-11-05 … 2026-11-29 | [#158](https://github.com/PratimeshTiwari/Agent-CLI/pull/158)–[#187](https://github.com/PratimeshTiwari/Agent-CLI/pull/187) | One prompt, with every feature on it; your MCP servers, local or HTTP; Jira and Confluence by browser sign-in; one Chrome profile; memory as a folder; thinking level follows effort; conversations one folder each; `/files` and `/theme amoled` |
 | **v8** | 2026-10-31 … 2026-11-05 | [#142](https://github.com/PratimeshTiwari/Agent-CLI/pull/142)–[#157](https://github.com/PratimeshTiwari/Agent-CLI/pull/157) | A silent reply is retried in a fresh tab; Jira, with every write approved; prompts always land in this session's chat; the server split into backend and frontend; the panels catch up: attach, stop, queue, and the VS Code chat in the right-hand side bar |
 | **v7** | 2026-10-30 … 2026-10-31 | [#131](https://github.com/PratimeshTiwari/Agent-CLI/pull/131)–[#141](https://github.com/PratimeshTiwari/Agent-CLI/pull/141) | New docs and screenshots; faster typing between turns; formulas in replies; test and build commands detected; outlines on partial reads; a live token count |
 | **v6** | 2026-10-30 | [#105](https://github.com/PratimeshTiwari/Agent-CLI/pull/105)–[#130](https://github.com/PratimeshTiwari/Agent-CLI/pull/130) | Settings that apply in place; Claude Code-style questions and action rows; a quieter status bar; large files and log exports; symbols in 16 languages; drag and drop |

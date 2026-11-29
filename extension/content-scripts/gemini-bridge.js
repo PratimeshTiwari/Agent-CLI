@@ -78,6 +78,10 @@ const NO_RESPONSE_TIMEOUT = 45000;
  * prompt; this outlasts it, because giving up early double-inserts.
  */
 const PASTE_LAND_BUDGET_MS = 5000;
+/** How long the composer may take to empty before anything is typed. */
+const CLEAR_BUDGET_MS = 1000;
+/** How long inserted text is watched for the editor dropping it. */
+const INSERT_SETTLE_MS = 600;
 
 const SELECTORS = {
   // The control that opens the picker. Ordered by what actually matched on
@@ -117,6 +121,10 @@ const SELECTORS = {
     'button[aria-label*="submit" i]',
     'button.send-button',
     'mat-icon[data-mat-icon-name="send" i]',
+    // The icon is not translated and does not change with the layout; the label
+    // is both. Live on 2026-11-29: Send is `arrow_upward`, Upload is `plus`.
+    // Trusted only inside the composer (`findSendButton`).
+    'mat-icon[data-mat-icon-name="arrow_upward"]',
     'button[data-test-id="send-button"]',
   ],
 
@@ -240,14 +248,64 @@ function stopButtonVisible() {
   return rect.width > 0 && rect.height > 0 && style.display !== 'none' && style.visibility !== 'hidden';
 }
 
+/**
+ * What the composer holds. The one reader (1.73.0): a `<textarea>` (the work
+ * account's) keeps its text in `.value` and its innerText is always empty, so a
+ * reader without it took every unsent prompt there for an accepted one.
+ */
+function composerValue(el) {
+  if (!el) return '';
+  const raw = /^(TEXTAREA|INPUT)$/.test(el.tagName) ? el.value : (el.innerText || el.textContent);
+  return String(raw || '').replace(/[\u200B\uFEFF]/g, '').trim();
+}
+
+/**
+ * Does the composer hold this text: its opening, and nearly all of its length?
+ * Letters and digits only, because the editor rewrites whitespace and may draw
+ * an emoji as an image. Length, not an exact match, for the same reason.
+ */
+function composerHoldsText(el, text) {
+  const bare = (t) => String(t || '').replace(/[^\p{L}\p{N}]/gu, '');
+  const want = bare(text);
+  if (!want) return Boolean(composerValue(el));
+  const got = bare(composerValue(el));
+  return got.includes(want.slice(0, 40)) && got.length >= want.length * 0.9;
+}
+
+/**
+ * Empty the composer, and say whether it is empty. Gemini restores an unsent
+ * draft on load, and text left behind was taken for the prompt having arrived.
+ *
+ * The selection is set on the box itself: `execCommand('selectAll')` follows
+ * the selection rather than the focus, and one that had slipped out of the box
+ * selected the whole page and deleted nothing (seen live 2026-11-25).
+ */
+function clearComposer(input) {
+  input.focus();
+  if (!composerValue(input)) return true;
+  if (/^(TEXTAREA|INPUT)$/.test(input.tagName)) {
+    input.select();
+  } else {
+    const range = document.createRange();
+    range.selectNodeContents(input);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+  document.execCommand('delete', false, null);
+  return !composerValue(input);
+}
+
 /** Is the composer still holding the prompt we typed? null when unknowable. */
 function composerStillHoldsPrompt() {
   if (!lastTypedPrefix) return null;
   const input = findInputResilient();
   if (!input) return null;
-  const text = (input.innerText || input.textContent || '').replace(/\s+/g, ' ').trim();
+  const text = composerValue(input).replace(/\s+/g, ' ').trim();
   if (!text) return false;
-  return text.includes(lastTypedPrefix);
+  // Both sides read the same way: the agent's prompts open with a zero-width
+  // space, which `composerValue` drops.
+  return text.includes(lastTypedPrefix.replace(/[\u200B\uFEFF]/g, '').trim());
 }
 let responseObserver = null;
 let lastResponseText = '';
@@ -484,6 +542,49 @@ function findElement(selectorList) {
  * `/logs extension` is where you would find out that the DOM moved.
  */
 
+/**
+ * The send button, looked for outwards from the composer (1.73.0).
+ *
+ * It was the first button in the document whose label contained "send" or
+ * "submit", so "Send feedback" earlier in the page was clicked instead. Nearest
+ * the composer wins; outside it only a name that can mean nothing else does.
+ *
+ * Rendered means `display`, never opacity or box size: a hidden tab's
+ * animations do not run, and a button fading in would stay invisible there.
+ */
+function findSendButton(input = findInputResilient()) {
+  const usable = (el) => {
+    const b = el.closest('button') || el;
+    if (b.checkVisibility && !b.checkVisibility()) return null;
+    const label = b.getAttribute('aria-label') || '';
+    if (/feedback|report|share|e-?mail|stop|cancel|resend/i.test(label)) return null;
+    // A reply's own controls, or a dialog the composer is not inside.
+    const scope = b.closest('model-response, user-query, [role="dialog"]');
+    return scope && !(input && scope.contains(input)) ? null : b;
+  };
+  const search = (root, accept = () => true) => {
+    for (const selector of SELECTORS.sendButton) {
+      for (const el of root.querySelectorAll(selector)) {
+        const b = usable(el);
+        if (b && accept(b)) return b;
+      }
+    }
+    return null;
+  };
+
+  let node = input?.parentElement;
+  for (let level = 0; node && level < 8; level += 1) {
+    if (node === document.body || node === document.documentElement) break;
+    const hit = search(node);
+    if (hit) return hit;
+    node = node.parentElement;
+  }
+  return search(document, (b) => (
+    /^(send|submit)( (message|prompt))?$/i.test((b.getAttribute('aria-label') || '').trim())
+    || b.matches('.send-button, [data-test-id="send-button"]')
+  ));
+}
+
 /** Visible, and big enough to be the thing rather than a decoration. */
 function isVisible(el) {
   if (!el) return false;
@@ -573,7 +674,11 @@ function enabledButtons() {
 // `expand` / `fullscreen`: "Expand input to Fullscreen" appears exactly when
 // a long prompt goes in, so it passes "appeared after the text" — picked on
 // 09-27 and on the work laptop 10-23.
-const NOT_THE_SEND_BUTTON = /dictate|microphone|\bmic\b|voice|speech|listen|attach|upload|file|image|photo|camera|canvas|research|settings|menu|more|close|open|toggle|sidebar|cancel|stop|expand|collapse|full\s*screen|minimi[sz]e|maximi[sz]e/i;
+// The icons (1.73.0) for a page whose labels the words above do not cover —
+// another language, or a narrower layout: Upload is `plus`, Dictate `mic`, the
+// mode picker `keyboard_arrow_down`. Reported: Upload clicked on the work laptop
+// with Chrome's vertical tabs on.
+const NOT_THE_SEND_BUTTON = /\bplus\b|\badd\b|\bmic\b|keyboard_arrow|arrow_drop|attach|tune|more_vert|dictate|microphone|\bmic\b|voice|speech|listen|attach|upload|file|image|photo|camera|canvas|research|settings|menu|more|close|open|toggle|sidebar|cancel|stop|expand|collapse|full\s*screen|minimi[sz]e|maximi[sz]e/i;
 
 /**
  * @param {Set<Element>} before  enabled buttons as they were before typing
@@ -755,7 +860,8 @@ async function injectPrompt(text, { thinking = null } = {}) {
   // the next reader after a selector that is fine.
   if (waitedForPicker && turnTrace) turnTrace.stages.picker_wait = pickerWaitMs;
   foldDeliveryIntoTrace(currentRequestData, text);
-  lastTypedPrefix = String(text || '').replace(/\s+/g, ' ').trim().slice(0, TYPED_PREFIX_CHARS);
+  // Without the images: they never sit in the composer as text.
+  lastTypedPrefix = String(text || '').replace(/<image_data>[\s\S]*?<\/image_data>/g, '').replace(/\s+/g, ' ').trim().slice(0, TYPED_PREFIX_CHARS);
 
   // What was clickable before the prompt had anything in it. Send is whatever is
   // clickable afterwards and was not — see findSendButtonStructurally.
@@ -778,11 +884,11 @@ async function injectPrompt(text, { thinking = null } = {}) {
     initialResponseCount = getResponseCount();
     initialLastReply = lastModelResponse();
 
-    input.focus();
-
-    // Safely clear content
-    document.execCommand('selectAll', false, null);
-    document.execCommand('delete', false, null);
+    // Text left behind would read as the prompt having arrived.
+    if (!clearComposer(input)
+      && !(await waitForDom(() => (clearComposer(input) ? true : null), CLEAR_BUDGET_MS))) {
+      throw new Error('[clear_composer] The composer still holds other text — nothing was typed');
+    }
 
     /*
      * Images go in first, on a paste of their own; the text follows on the
@@ -872,7 +978,7 @@ async function injectPrompt(text, { thinking = null } = {}) {
      * composer legitimately holds nothing and the button is enabled by the
      * attachment.
      */
-    const composerText = () => String(input.value ?? input.innerText ?? input.textContent ?? '').trim();
+    const composerText = () => composerValue(input);
     /*
      * Waited for on the DOM's clock, not a page timer's.
      *
@@ -927,6 +1033,11 @@ async function injectPrompt(text, { thinking = null } = {}) {
       console.warn('[Gemini Bridge] [type] paste left the composer empty; inserting directly');
       input.focus(); // Re-focus to prevent selection loss
       document.execCommand('insertText', false, text);
+      // The editor can drop what was inserted a moment later, all but its first
+      // line. Returns early when it does; the check before send decides.
+      if (input.tagName !== 'TEXTAREA') {
+        await waitForDom(() => (composerHoldsText(input, text) ? null : true), INSERT_SETTLE_MS);
+      }
     }
 
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -944,13 +1055,46 @@ async function injectPrompt(text, { thinking = null } = {}) {
 
     // Stopped while it was being typed: take it back out, send nothing.
     if (injectStopped) {
-      input.focus();
-      document.execCommand('selectAll', false, null);
-      document.execCommand('delete', false, null);
+      clearComposer(input);
       return 'cancelled';
     }
 
-    const sendBtn = await waitForSendButton(input, 30000, buttonsBeforeText);
+    let sendBtn = await waitForSendButton(input, 30000, buttonsBeforeText);
+
+    /*
+     * The prompt, not just some text (1.73.0): a truncated prompt used to be
+     * sent as if it were whole. Typed again once, then an honest failure.
+     * Empty is left alone: the text was there, so someone sent it, and typing
+     * it again would ask twice.
+     */
+    const partial = () => Boolean(text && composerText() && !composerHoldsText(input, text));
+    if (sendBtn && sendBtn !== 'submitted' && partial()) {
+      await waitForDom(() => (partial() ? null : true), INSERT_SETTLE_MS);
+      if (partial()) {
+        if (clearComposer(input)) {
+          document.execCommand('insertText', false, text);
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          await waitForDom(() => (partial() ? true : null), INSERT_SETTLE_MS);
+        }
+        if (!composerHoldsText(input, text)) {
+          throw new Error('[prompt_partial] The composer does not hold the whole prompt — it was not sent');
+        }
+        safeSend({
+          type: 'error',
+          payload: {
+            op: 'prompt_retyped',
+            stage: 'type',
+            level: 'notice',
+            message: '[prompt_retyped] the composer held part of the prompt; typed it again before sending',
+          },
+        });
+      }
+      if (injectStopped) {
+        clearComposer(input);
+        return 'cancelled';
+      }
+      sendBtn = await waitForSendButton(input, 30000, buttonsBeforeText);
+    }
 
     if (sendBtn === 'submitted') {
       console.log('[Gemini Bridge] Proceeding since prompt was manually submitted.');
@@ -977,7 +1121,7 @@ async function injectPrompt(text, { thinking = null } = {}) {
       
       // Wait a moment to see if the fallbacks worked by checking if input cleared
       await new Promise(r => setTimeout(r, 1000));
-      if (input.textContent.trim().length > 0) {
+      if (composerText()) {
         throw new Error("[send_button] Send button never became active — an image upload may be stuck, or the button selector has changed");
       }
     }
@@ -1097,7 +1241,7 @@ async function confirmSend(clicked) {
     // The element can be replaced between renders, so find it again rather than
     // clicking a node that may no longer be in the page. The ladder only — never
     // the structural fallback, which is the path that once found the microphone.
-    const again = findElement(SELECTORS.sendButton) || (clicked?.isConnected ? clicked : null);
+    const again = findSendButton() || (clicked?.isConnected ? clicked : null);
     const enabled = again && !(again.disabled || again.getAttribute('aria-disabled') === 'true');
     if (enabled) {
       again.click();
@@ -1151,9 +1295,7 @@ function waitForSendButton(input, maxWait = 30000, buttonsBeforeText = null) {
 
     function check() {
       if (settled) return;
-      // `.value` first: a <textarea> composer (the work account's) keeps its
-      // text there, and its textContent is always empty.
-      const empty = !input || String(input.value ?? input.textContent).trim().length === 0;
+      const empty = !composerValue(input);
       if (!empty) sawText = true;
       // If the user manually clicked send, the input clears! We can stop waiting.
       if (sawText && empty) {
@@ -1162,7 +1304,7 @@ function waitForSendButton(input, maxWait = 30000, buttonsBeforeText = null) {
         return;
       }
 
-      const btn = findElement(SELECTORS.sendButton);
+      const btn = findSendButton(input);
 
       /*
        * The ladder found nothing. Ask which control the text brought with it —
@@ -1732,7 +1874,7 @@ function describeScrapeFailure(isGenerating) {
   }
 
   const hasInput = !!findElement(SELECTORS.inputField);
-  const hasSendButton = !!findElement(SELECTORS.sendButton);
+  const hasSendButton = !!findSendButton();
   return (
     '[Gemini never started replying — the prompt probably was not submitted. ' +
     `input field found: ${hasInput}, send button found: ${hasSendButton}.]`
@@ -3380,7 +3522,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         success: true,
         url: window.location.href,
         hasInput: !!findElement(SELECTORS.inputField),
-        hasSendButton: !!findElement(SELECTORS.sendButton),
+        hasSendButton: !!findSendButton(),
         // So a caller can confirm a switch landed. `switch_model` answers
         // `{success:true}` the moment it is *dispatched* — the click and the
         // menu animation are still ahead of it — so the ack cannot be the
